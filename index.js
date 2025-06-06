@@ -38,7 +38,67 @@ async function run() {
 
     // DB Work Space ST__
 
+    // DB Collection__
+    const assignmentsCollection = client
+      .db("studyGroup")
+      .collection("assignments");
 
+    // Post assignment__
+    app.post("/new-assignment", async (req, res) => {
+      try {
+        const assignmentData = req.body;
+        const result = await assignmentsCollection.insertOne(assignmentData);
+        res.status(201).json(result);
+      } catch (error) {
+        console.error("Error inserting assignment:", error);
+        res.status(500).send({
+          message: "Failed to create assignment",
+          error: error.message,
+        });
+      }
+    });
+
+    // Get assignment data__
+    app.get("/get-assignment", async (req, res) => {
+      try {
+        const { subject, level, recent } = req.query;
+        const filter = {};
+
+        // Handle subject__
+        if (subject && subject !== "All") {
+          filter.subject = subject;
+        }
+
+        // Handle level__
+        if (level && level !== "Filter off") {
+          filter.level = level;
+        }
+
+        // Handle new assignments__
+        if (recent === "New Assignments" && recent !== "Filter off") {
+          const todayDate = new Date().toLocaleDateString("en-GB");
+          filter.createdTime = todayDate.replace(/\//g, "-");
+        }
+
+        // Handle old assignments__
+        else if (recent === "Old Assignments" && recent !== "Filter off") {
+          const todayDate = new Date()
+            .toLocaleDateString("en-GB")
+            .replace(/\//g, "-");
+          filter.createdTime = { $lt: todayDate };
+        }
+
+        const result = await assignmentsCollection.find(filter).toArray();
+        res.status(200).json(result);
+      } catch (error) {
+        console.error("Error fetching assignments:", error);
+        res
+          .status(500)
+          .json({
+            message: "Something went wrong while fetching assignments.",
+          });
+      }
+    });
 
     // DB Work Space END__
 
