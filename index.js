@@ -6,7 +6,7 @@ const jwt = require("jsonwebtoken");
 const cookieParser = require("cookie-parser");
 require("dotenv").config();
 const port = process.env.PORT || 8000;
-const { MongoClient, ServerApiVersion } = require("mongodb");
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 
 // Database connection__
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.g4yea9q.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
@@ -92,11 +92,30 @@ async function run() {
         res.status(200).json(result);
       } catch (error) {
         console.error("Error fetching assignments:", error);
-        res
-          .status(500)
-          .json({
-            message: "Something went wrong while fetching assignments.",
-          });
+        res.status(500).json({
+          message: "Something went wrong while fetching assignments.",
+        });
+      }
+    });
+
+    // Get single assignment__
+    app.get("/assignment-details/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+
+        if (!ObjectId.isValid(id)) {
+          return res
+            .status(400)
+            .json({ error: "Invalid assignment ID format." });
+        }
+
+        const query = { _id: new ObjectId(id) };
+        const result = await assignmentsCollection.findOne(query);
+
+        res.status(200).json(result);
+      } catch (error) {
+        console.error("Error fetching assignment:", error);
+        res.status(500).json({ error: "Internal Server Error" });
       }
     });
 
