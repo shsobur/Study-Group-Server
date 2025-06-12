@@ -4,6 +4,7 @@ const app = express();
 const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const cookieParser = require("cookie-parser");
+const fileUpload = require("express-fileupload");
 require("dotenv").config();
 const port = process.env.PORT || 8000;
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
@@ -20,6 +21,7 @@ app.use(
 );
 app.use(express.json());
 app.use(cookieParser());
+app.use(fileUpload());
 
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(uri, {
@@ -42,6 +44,9 @@ async function run() {
     const assignmentsCollection = client
       .db("studyGroup")
       .collection("assignments");
+    const submittedAssignmentCollection = client
+      .db("studyGroup")
+      .collection("submittedAssignment");
 
     // Post assignment__
     app.post("/new-assignment", async (req, res) => {
@@ -61,7 +66,7 @@ async function run() {
     // Get assignment data__
     app.get("/get-assignment", async (req, res) => {
       try {
-        const { subject, level, recent } = req.query;
+        const { subject, level, recent, userEmail } = req.query;
         const filter = {};
 
         // Handle subject__
@@ -72,6 +77,11 @@ async function run() {
         // Handle level__
         if (level && level !== "Filter off") {
           filter.level = level;
+        }
+
+        // Handle own assignment__
+        if (recent === "My Assignment") {
+          filter["createdBy.email"] = userEmail;
         }
 
         // Handle new assignments__
@@ -116,6 +126,64 @@ async function run() {
       } catch (error) {
         console.error("Error fetching assignment:", error);
         res.status(500).json({ error: "Internal Server Error" });
+      }
+    });
+
+    // Update assignment data__
+    app.patch("/assignment-data-update/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const { totalSubmit } = req.body;
+        const updatedDoc = {
+          $set: { totalSubmit: totalSubmit },
+        };
+
+        const result = await assignmentsCollection.updateOne(query, updatedDoc);
+        res.status(200).send(result);
+      } catch (error) {
+        console.error("Update failed:", error);
+        res.status(500).send({ message: "Server Error", error: error.message });
+      }
+    });
+
+    // Post submitted assignment__
+    app.post("/submitted-assignment-data", async (req, res) => {
+      const { topicName, subject, mark, userEmail, creatorEmail } = req.body;
+      const file = req.files.assignmentFile;
+      const assignmentMark = Number(mark);
+
+      const submittedData = {
+        topicName,
+        subject,
+        assignmentMark,
+        file: {
+          name: file.name,
+          data: file.data,
+          mimetype: file.mimetype,
+          size: file.size,
+        },
+        userEmail,
+        creatorEmail,
+        createdAt: new Date().toLocaleDateString("en-GB").replace(/\//g, "-"),
+      };
+
+      const result = await submittedAssignmentCollection.insertOne(
+        submittedData
+      );
+      res.status(200).send(result);
+    });
+
+    // Get submitted assignment__
+    app.get("/my-submitted-assignment", async (req, res) => {
+      try {
+        const userEmail = req.query.userEmail;
+        const query = { userEmail: userEmail };
+        const result = await submittedAssignmentCollection.find(query).toArray();
+        res.status(200).json(result);
+      } catch (error) {
+        console.error("Error fetching submitted assignments:", error);
+        res.status(500).json({ message: "Server error", error: error.message });
       }
     });
 
