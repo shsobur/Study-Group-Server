@@ -149,14 +149,16 @@ async function run() {
 
     // Post submitted assignment__
     app.post("/submitted-assignment-data", async (req, res) => {
-      const { topicName, subject, mark, userEmail, creatorEmail } = req.body;
+      const { name, subject, mark, userEmail, creatorEmail } = req.body;
       const file = req.files.assignmentFile;
       const assignmentMark = Number(mark);
+      console.log("Assignment topic name ======", name);
 
       const submittedData = {
-        topicName,
+        name,
         subject,
         assignmentMark,
+        status: "pending",
         file: {
           name: file.name,
           data: file.data,
@@ -179,10 +181,35 @@ async function run() {
       try {
         const userEmail = req.query.userEmail;
         const query = { userEmail: userEmail };
-        const result = await submittedAssignmentCollection.find(query).toArray();
+        const result = await submittedAssignmentCollection
+          .find(query)
+          .toArray();
         res.status(200).json(result);
       } catch (error) {
         console.error("Error fetching submitted assignments:", error);
+        res.status(500).json({ message: "Server error", error: error.message });
+      }
+    });
+
+    // Check submitted assignment__
+    app.get("/check-submitted-assignment", async (req, res) => {
+      try {
+        const { userEmail, topicName } = req.query;
+
+        const query = { userEmail, name: topicName };
+        const result = await submittedAssignmentCollection.findOne(query);
+
+        if (result) {
+          res
+            .status(200)
+            .json({ exists: true, message: "Assignment already submitted" });
+        } else {
+          res.status(200).json({
+            exists: false,
+            message: "No assignment found for this topic and email",
+          });
+        }
+      } catch (error) {
         res.status(500).json({ message: "Server error", error: error.message });
       }
     });
