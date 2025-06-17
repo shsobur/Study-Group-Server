@@ -234,10 +234,8 @@ async function run() {
     app.patch("/assignment-mark/:id", async (req, res) => {
       try {
         const id = req.params.id;
-        console.log("--id--",id);
         const query = { _id: new ObjectId(id) };
         const mark = req.body;
-        console.log("-----mark-----", mark);
         const updatedDoc = {
           $set: {
             mark,
