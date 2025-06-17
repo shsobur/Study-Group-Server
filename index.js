@@ -149,16 +149,17 @@ async function run() {
 
     // Post submitted assignment__
     app.post("/submitted-assignment-data", async (req, res) => {
-      const { name, subject, mark, userEmail, creatorEmail } = req.body;
+      const { name, subject, mark, questionNumber, userEmail, creatorEmail } =
+        req.body;
       const file = req.files.assignmentFile;
       const assignmentMark = Number(mark);
-      console.log("Assignment topic name ======", name);
 
       const submittedData = {
         name,
         subject,
         assignmentMark,
-        status: "pending",
+        questionNumber,
+        status: "Pending",
         file: {
           name: file.name,
           data: file.data,
@@ -211,6 +212,47 @@ async function run() {
         }
       } catch (error) {
         res.status(500).json({ message: "Server error", error: error.message });
+      }
+    });
+
+    // Get pending assignment__
+    app.get("/pending-assignment", async (req, res) => {
+      try {
+        const creatorEmail = req.query.userEmail;
+        const query = { creatorEmail };
+        const result = await submittedAssignmentCollection
+          .find(query)
+          .toArray();
+        res.status(200).json(result);
+      } catch (error) {
+        console.error("Error fetching pending assignments:", error);
+        res.status(500).json({ message: "Server error", error: error.message });
+      }
+    });
+
+    // Update submit assignment with mark__
+    app.patch("/assignment-mark/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        console.log("--id--",id);
+        const query = { _id: new ObjectId(id) };
+        const mark = req.body;
+        console.log("-----mark-----", mark);
+        const updatedDoc = {
+          $set: {
+            mark,
+            status: "Completed",
+          },
+        };
+
+        const result = await submittedAssignmentCollection.updateOne(
+          query,
+          updatedDoc
+        );
+        res.send(result);
+      } catch (error) {
+        console.error("Error updating assignment mark:", error);
+        res.status(500).send({ message: "Failed to update assignment mark" });
       }
     });
 
