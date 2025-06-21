@@ -15,13 +15,33 @@ const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster
 // Middleware__
 app.use(
   cors({
-    origin: ["http://localhost:5173"],
+    origin: "http://localhost:5173",
     credentials: true,
   })
 );
+
 app.use(express.json());
 app.use(cookieParser());
 app.use(fileUpload());
+
+// Custom middleware__
+const verifyToken = async (req, res, next) => {
+  const token = req.cookies?.sg_token;
+
+  if (!token) {
+    return res.status(401).send({ message: "Unauthorize access" });
+  }
+
+  jwt.verify(token, process.env.JWT_SECRET_ACCESS_TOKEN, (err, decoded) => {
+    if (err) {
+      return res.status(401).send({ message: "Unauthorize access" });
+    }
+
+    req.decoded = decoded;
+    console.log(decoded);
+    next();
+  });
+};
 
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(uri, {
@@ -47,6 +67,33 @@ async function run() {
     const submittedAssignmentCollection = client
       .db("studyGroup")
       .collection("submittedAssignment");
+
+    // JSONWEBTOKEN J.W.T__
+    app.post("/jwt", async (req, res) => {
+      try {
+        const email = req.body;
+
+        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.email);
+        if (!isValidEmail) {
+          return res.status(400).send({ error: "Invalid email format" });
+        }
+
+        const token = jwt.sign(email, process.env.JWT_SECRET_ACCESS_TOKEN, {
+          expiresIn: "1h",
+        });
+
+        res
+          .cookie("sg_token", token, {
+            httpOnly: true,
+            secure: true,
+            sameSite: "none",
+          })
+          .send({ message: "Access token set successfully" });
+      } catch (error) {
+        console.error("JWT Error:", error.message);
+        res.status(500).send({ error: "Internal server error" });
+      }
+    });
 
     // Post assignment__
     app.post("/new-assignment", async (req, res) => {
@@ -215,10 +262,15 @@ async function run() {
       }
     });
 
-    // Get pending assignment__
-    app.get("/pending-assignment", async (req, res) => {
+    // Get pending assignment__||
+    app.get("/pending-assignment", verifyToken, async (req, res) => {
       try {
         const creatorEmail = req.query.userEmail;
+
+        if (req.decoded.email !== creatorEmail) {
+          return res.status(403).send({ message: "Forbidden access" });
+        }
+
         const query = { creatorEmail };
         const result = await submittedAssignmentCollection
           .find(query)
@@ -256,10 +308,20 @@ async function run() {
 
     // Delete assignment__
     app.delete("/delete-assignment/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await assignmentsCollection.deleteOne(query);
-      res.status(200).send(result);
+      try {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await assignmentsCollection.deleteOne(query);
+
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ message: "Assignment not found." });
+        }
+
+        res.status(200).send(result);
+      } catch (error) {
+        console.error("Error deleting assignment:", error.message);
+        res.status(500).send({ message: "Internal server error." });
+      }
     });
 
     // DB Work Space END__
