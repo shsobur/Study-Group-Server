@@ -24,23 +24,32 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(fileUpload());
 
-// Custom middleware__
+// Custom middleware to verify JWT token from cookies__
 const verifyToken = async (req, res, next) => {
-  const token = req.cookies?.sg_token;
+  try {
+    const token = req.cookies?.sg_token;
 
-  if (!token) {
-    return res.status(401).send({ message: "Unauthorize access" });
-  }
-
-  jwt.verify(token, process.env.JWT_SECRET_ACCESS_TOKEN, (err, decoded) => {
-    if (err) {
-      return res.status(401).send({ message: "Unauthorize access" });
+    if (!token) {
+      return res
+        .status(401)
+        .send({ message: "Unauthorize access, token is not found" });
     }
 
-    req.decoded = decoded;
-    console.log(decoded);
-    next();
-  });
+    jwt.verify(token, process.env.JWT_SECRET_ACCESS_TOKEN, (err, decoded) => {
+      if (err) {
+        return res
+          .status(401)
+          .send({ message: "Unauthorize access, token is not valid" });
+      }
+
+      req.decoded = decoded;
+      next();
+    });
+  } catch (error) {
+    res
+      .status(500)
+      .send({ message: "Internal server error in verifyToken middleware" });
+  }
 };
 
 // Create a MongoClient with a MongoClientOptions object to set the Stable API version
@@ -95,8 +104,8 @@ async function run() {
       }
     });
 
-    // Post assignment__
-    app.post("/new-assignment", async (req, res) => {
+    // Receive assignment data and store it in the database__
+    app.post("/new-assignment", verifyToken, async (req, res) => {
       try {
         const assignmentData = req.body;
         const result = await assignmentsCollection.insertOne(assignmentData);
@@ -110,7 +119,7 @@ async function run() {
       }
     });
 
-    // Get assignment data__
+    // Get assignment data based on filters__
     app.get("/get-assignment", async (req, res) => {
       try {
         const { subject, level, recent, userEmail } = req.query;
@@ -155,9 +164,11 @@ async function run() {
       }
     });
 
-    // Get single assignment__
-    app.get("/assignment-details/:id", async (req, res) => {
+    // Get a specific assignment by ID__
+    app.get("/assignment-details/:id", verifyToken, async (req, res) => {
       try {
+        console.log(req.decoded, "line-161");
+
         const id = req.params.id;
 
         if (!ObjectId.isValid(id)) {
@@ -176,10 +187,17 @@ async function run() {
       }
     });
 
-    // Update assignment data__
-    app.patch("/assignment-data-update/:id", async (req, res) => {
+    // Update totalSubmit field of a specific assignment by ID__
+    app.patch("/assignment-data-update/:id", verifyToken, async (req, res) => {
       try {
         const id = req.params.id;
+
+        if (!ObjectId.isValid(id)) {
+          return res
+            .status(400)
+            .json({ error: "Invalid assignment ID format." });
+        }
+
         const query = { _id: new ObjectId(id) };
         const { totalSubmit } = req.body;
         const updatedDoc = {
@@ -194,40 +212,54 @@ async function run() {
       }
     });
 
-    // Post submitted assignment__
-    app.post("/submitted-assignment-data", async (req, res) => {
-      const { name, subject, mark, questionNumber, userEmail, creatorEmail } =
-        req.body;
-      const file = req.files.assignmentFile;
-      const assignmentMark = Number(mark);
+    // Receive submitted assignment data__
+    app.post("/submitted-assignment-data", verifyToken, async (req, res) => {
+      try {
+        const { name, subject, mark, questionNumber, userEmail, creatorEmail } =
+          req.body;
+        const file = req.files.assignmentFile;
+        const assignmentMark = Number(mark);
 
-      const submittedData = {
-        name,
-        subject,
-        assignmentMark,
-        questionNumber,
-        status: "Pending",
-        file: {
-          name: file.name,
-          data: file.data,
-          mimetype: file.mimetype,
-          size: file.size,
-        },
-        userEmail,
-        creatorEmail,
-        createdAt: new Date().toLocaleDateString("en-GB").replace(/\//g, "-"),
-      };
+        const submittedData = {
+          name,
+          subject,
+          assignmentMark,
+          questionNumber,
+          status: "Pending",
+          file: {
+            name: file.name,
+            data: file.data,
+            mimetype: file.mimetype,
+            size: file.size,
+          },
+          userEmail,
+          creatorEmail,
+          createdAt: new Date().toLocaleDateString("en-GB").replace(/\//g, "-"),
+        };
 
-      const result = await submittedAssignmentCollection.insertOne(
-        submittedData
-      );
-      res.status(200).send(result);
+        const result = await submittedAssignmentCollection.insertOne(
+          submittedData
+        );
+        res.status(200).send(result);
+      } catch (error) {
+        console.error("Error submitting assignment:", error);
+        res.status(500).send({
+          message: "Failed to submit assignment",
+          error: error.message,
+        });
+      }
     });
 
-    // Get submitted assignment__
-    app.get("/my-submitted-assignment", async (req, res) => {
+    // Get submitted assignments for the authenticated user__
+    app.get("/my-submitted-assignment", verifyToken, async (req, res) => {
       try {
         const userEmail = req.query.userEmail;
+
+        if (req.decoded.email !== userEmail) {
+          return res.status(403).send({ message: "Forbidden access" });
+        }
+        // console.log("Email match", req.decoded.email, userEmail);
+
         const query = { userEmail: userEmail };
         const result = await submittedAssignmentCollection
           .find(query)
@@ -239,10 +271,15 @@ async function run() {
       }
     });
 
-    // Check submitted assignment__
-    app.get("/check-submitted-assignment", async (req, res) => {
+    // Verify if user already submitted assignment for a topic__
+    app.get("/check-submitted-assignment", verifyToken, async (req, res) => {
       try {
         const { userEmail, topicName } = req.query;
+
+        if (req.decoded.email !== userEmail) {
+          return res.status(403).send({ message: "Forbidden access" });
+        }
+        // console.log("Email match", req.decoded.email, userEmail);
 
         const query = { userEmail, name: topicName };
         const result = await submittedAssignmentCollection.findOne(query);
@@ -262,7 +299,7 @@ async function run() {
       }
     });
 
-    // Get pending assignment__||
+    // Get submitted assignments for the creator (pending review)__
     app.get("/pending-assignment", verifyToken, async (req, res) => {
       try {
         const creatorEmail = req.query.userEmail;
@@ -271,7 +308,7 @@ async function run() {
           return res.status(403).send({ message: "Forbidden access" });
         }
 
-        const query = { creatorEmail };
+        const query = { creatorEmail, status: "Pending" };
         const result = await submittedAssignmentCollection
           .find(query)
           .toArray();
@@ -282,10 +319,17 @@ async function run() {
       }
     });
 
-    // Update submit assignment with mark__
-    app.patch("/assignment-mark/:id", async (req, res) => {
+    // Update mark and status to Completed for a submitted assignment by ID__
+    app.patch("/assignment-mark/:id", verifyToken, async (req, res) => {
       try {
         const id = req.params.id;
+
+        if (!ObjectId.isValid(id)) {
+          return res
+            .status(400)
+            .json({ error: "Invalid assignment ID format." });
+        }
+
         const query = { _id: new ObjectId(id) };
         const mark = req.body;
         const updatedDoc = {
@@ -307,9 +351,16 @@ async function run() {
     });
 
     // Delete assignment__
-    app.delete("/delete-assignment/:id", async (req, res) => {
+    app.delete("/delete-assignment/:id", verifyToken, async (req, res) => {
       try {
         const id = req.params.id;
+
+        if (!ObjectId.isValid(id)) {
+          return res
+            .status(400)
+            .json({ error: "Invalid assignment ID format." });
+        }
+
         const query = { _id: new ObjectId(id) };
         const result = await assignmentsCollection.deleteOne(query);
 
@@ -336,6 +387,8 @@ async function run() {
   }
 }
 run().catch(console.dir);
+
+// meaningful
 
 app.get("/", (req, res) => {
   const result = "Study Group server is running";
