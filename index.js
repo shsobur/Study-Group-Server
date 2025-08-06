@@ -15,7 +15,11 @@ const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster
 // Middleware__
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: [
+      "http://localhost:5173",
+      "https://study-group-cb18a.web.app",
+      "https://study-group-cb18a.firebaseapp.com",
+    ],
     credentials: true,
   })
 );
@@ -52,7 +56,7 @@ const verifyToken = async (req, res, next) => {
   }
 };
 
-// Create a MongoClient with a MongoClientOptions object to set the Stable API version
+// Create a MongoClient with a MongoClientOptions object to set the Stable API version__
 const client = new MongoClient(uri, {
   serverApi: {
     version: ServerApiVersion.v1,
@@ -60,6 +64,13 @@ const client = new MongoClient(uri, {
     deprecationErrors: true,
   },
 });
+
+// Cookie option object__
+const cookieOption = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production" ? true : false,
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
+};
 
 async function run() {
   try {
@@ -92,11 +103,7 @@ async function run() {
         });
 
         res
-          .cookie("sg_token", token, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "none",
-          })
+          .cookie("sg_token", token, cookieOption)
           .send({ message: "Access token set successfully" });
       } catch (error) {
         console.error("JWT Error:", error.message);
@@ -387,8 +394,6 @@ async function run() {
   }
 }
 run().catch(console.dir);
-
-// meaningful
 
 app.get("/", (req, res) => {
   const result = "Study Group server is running";
